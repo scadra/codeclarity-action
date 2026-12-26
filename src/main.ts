@@ -8,6 +8,7 @@ import {
   getResult,
   getWorkspaces,
   printable,
+  shortened,
   startAnalysis,
   waitForAnalysis,
   type Connection,
@@ -46,9 +47,6 @@ type FailOn = Record<
 
 /** How many skipped folders the log lists. */
 const MAX_SKIPPED_SHOWN = 20
-
-/** How many characters of a folder's name or reason the log shows. */
-const MAX_SHOWN_LENGTH = 200
 
 /**
  * Fails the run with an error's message.
@@ -141,6 +139,7 @@ async function reportVulnerabilities(
  * @param analysisId The analysis's id.
  * @param workspaces The analysis's workspaces.
  * @param failOn Which findings fail the run; the others only warn.
+ * @returns What it read, for the job summary.
  */
 async function reportMaliciousPackages(
   connection: Connection,
@@ -148,7 +147,7 @@ async function reportMaliciousPackages(
   analysisId: string,
   workspaces: string[],
   failOn: FailOn
-): Promise<void> {
+): Promise<Partial<Findings>> {
   const { advisories, errors } = await getMaliciousPackages(
     connection,
     projectId,
@@ -184,6 +183,7 @@ async function reportMaliciousPackages(
     )
     errors.forEach(fail)
   }
+  return { malicious: { advisories, unread: errors.length } }
 }
 
 /**
@@ -199,12 +199,8 @@ function reportSkippedFolders(
   allowed: boolean
 ): void {
   if (folders.length === 0) return
-  const shown = (text: string): string =>
-    text.length > MAX_SHOWN_LENGTH
-      ? `${printable(text.slice(0, MAX_SHOWN_LENGTH))}...`
-      : printable(text)
   for (const { path, reason } of folders.slice(0, MAX_SKIPPED_SHOWN)) {
-    core.info(`Skipped folder: ${shown(path)}: ${shown(reason)}`)
+    core.info(`Skipped folder: ${shortened(path)}: ${shortened(reason)}`)
   }
   if (folders.length > MAX_SKIPPED_SHOWN) {
     core.info(`and ${folders.length - MAX_SKIPPED_SHOWN} more skipped folders`)
@@ -296,7 +292,8 @@ export async function run(timing?: Timing): Promise<void> {
       projectName,
       branch,
       analysisId,
-      exceptionsPending: notApplied !== undefined
+      exceptionsPending: notApplied !== undefined,
+      skippedFolders
     }
 
     // Without the workspaces nothing can be read, which must not pass.

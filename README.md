@@ -121,9 +121,11 @@ nothing changes with them.
 
 ### Job summary
 
-Once the analysis has ended, the action writes the vulnerability counts of each
-workspace to the job summary, on the page of the workflow run, also when they
-fail the job. Anyone who can see the run can read it, as they can the log.
+Once the analysis has ended, the action writes a summary on the page of the
+workflow run, also when the findings fail the job: the vulnerability counts of
+each workspace, the known malicious packages and the skipped folders. Tables and
+lists stop at 50 rows. Anyone who can see the run can read it, as they can the
+log.
 
 ### Outputs
 

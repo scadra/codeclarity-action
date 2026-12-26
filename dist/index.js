@@ -29230,6 +29230,19 @@ const ENDED_BADLY = ['failed', 'failure', 'cancelled'];
 function printable(text) {
     return String(text).replace(/[^\w.,@/~+:!*'() -]/g, '?');
 }
+/** How many characters of a folder's name or reason are shown. */
+const MAX_SHOWN_LENGTH = 200;
+/**
+ * Makes a skipped folder's name or reason safe to log, and cuts a long one.
+ *
+ * @param text The name or the reason.
+ * @returns The printable text.
+ */
+function shortened(text) {
+    return text.length > MAX_SHOWN_LENGTH
+        ? `${printable(text.slice(0, MAX_SHOWN_LENGTH))}...`
+        : printable(text);
+}
 /**
  * Calls a route of the organization and returns its JSON answer.
  *
@@ -29772,6 +29785,48 @@ function vulnerabilityLines(vulnerabilities) {
     ];
 }
 /**
+ * Lists the known malicious packages, each package version once.
+ *
+ * @param malicious The advisories, if they were read.
+ * @returns The Markdown lines.
+ */
+function maliciousLines(malicious) {
+    if (!malicious)
+        return ['', 'They could not be read.'];
+    const { advisories, unread } = malicious;
+    const ids = new Map();
+    for (const advisory of advisories) {
+        const name = `${advisory.AffectedDependency}@${advisory.AffectedVersion}`;
+        ids.set(name, [...(ids.get(name) ?? []), code(advisory.AdvisoryId)]);
+    }
+    const packages = [...ids].map(([name, found]) => `- ${code(name)}: ${found.join(', ')}`);
+    const none = unread === 0 ? ['None.'] : ['None in the workspaces read.'];
+    return [
+        '',
+        ...(packages.length > 0 ? firstRows(packages, 'packages') : none),
+        ...incomplete(unread)
+    ];
+}
+/**
+ * Lists the folders the analysis skipped.
+ *
+ * @param folders The folders.
+ * @returns The Markdown lines, none without a skipped folder.
+ */
+function skippedLines(folders) {
+    if (folders.length === 0)
+        return [];
+    const rows = folders.map(({ path, reason }) => `- \`${shortened(path)}\`: \`${shortened(reason)}\``);
+    return [
+        '',
+        '### Skipped folders',
+        '',
+        'The analysis is incomplete: these folders were not analyzed.',
+        '',
+        ...firstRows(rows, 'folders')
+    ];
+}
+/**
  * Writes what a run found as Markdown.
  *
  * @param findings What the run found.
@@ -29788,7 +29843,11 @@ function summaryMarkdown(findings) {
             : []),
         '',
         '### Vulnerabilities',
-        ...vulnerabilityLines(findings.vulnerabilities)
+        ...vulnerabilityLines(findings.vulnerabilities),
+        '',
+        '### Known malicious packages',
+        ...maliciousLines(findings.malicious),
+        ...skippedLines(findings.skippedFolders)
     ];
     return `${lines.join('\n')}\n`;
 }
@@ -29816,8 +29875,6 @@ function readConnection() {
 }
 /** How many skipped folders the log lists. */
 const MAX_SKIPPED_SHOWN = 20;
-/** How many characters of a folder's name or reason the log shows. */
-const MAX_SHOWN_LENGTH = 200;
 /**
  * Fails the run with an error's message.
  *
@@ -29890,6 +29947,7 @@ async function reportVulnerabilities(connection, projectId, analysisId, workspac
  * @param analysisId The analysis's id.
  * @param workspaces The analysis's workspaces.
  * @param failOn Which findings fail the run; the others only warn.
+ * @returns What it read, for the job summary.
  */
 async function reportMaliciousPackages(connection, projectId, analysisId, workspaces, failOn) {
     const { advisories, errors } = await getMaliciousPackages(connection, projectId, analysisId, workspaces);
@@ -29919,6 +29977,7 @@ async function reportMaliciousPackages(connection, projectId, analysisId, worksp
         warning(`The list of malicious packages is incomplete: ${errors.length} ${noun} could not be read`);
         errors.forEach(fail);
     }
+    return { malicious: { advisories, unread: errors.length } };
 }
 /**
  * Lists the folders an analysis skipped, so its results are not taken as complete.
@@ -29930,11 +29989,8 @@ async function reportMaliciousPackages(connection, projectId, analysisId, worksp
 function reportSkippedFolders(folders, failOn, allowed) {
     if (folders.length === 0)
         return;
-    const shown = (text) => text.length > MAX_SHOWN_LENGTH
-        ? `${printable(text.slice(0, MAX_SHOWN_LENGTH))}...`
-        : printable(text);
     for (const { path, reason } of folders.slice(0, MAX_SKIPPED_SHOWN)) {
-        info(`Skipped folder: ${shown(path)}: ${shown(reason)}`);
+        info(`Skipped folder: ${shortened(path)}: ${shortened(reason)}`);
     }
     if (folders.length > MAX_SKIPPED_SHOWN) {
         info(`and ${folders.length - MAX_SKIPPED_SHOWN} more skipped folders`);
@@ -30001,7 +30057,8 @@ async function run(timing) {
             projectName,
             branch,
             analysisId,
-            exceptionsPending: notApplied !== undefined
+            exceptionsPending: notApplied !== undefined,
+            skippedFolders
         };
         // Without the workspaces nothing can be read, which must not pass.
         let workspaces;

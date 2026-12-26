@@ -1033,4 +1033,74 @@ Analysis \`an\` of \`acme/api\`, branch \`main\`.
       ['Could not write the job summary: no summary file']
     ])
   })
+
+  it('names malicious packages and skipped folders in the job summary', async () => {
+    stubRun(
+      none,
+      [],
+      {
+        body: {
+          data: [
+            advisory('evil'),
+            advisory('evil', '1.2.3', 'MAL-2026-2'),
+            advisory('w`o\nrse')
+          ]
+        }
+      },
+      {
+        [`GET ${org}/projects/p/analyses/an`]: {
+          body: {
+            data: {
+              status: 'completed',
+              steps: [
+                [
+                  {
+                    Result: {
+                      skipped_folders: [{ path: 'web', reason: noLockfile }]
+                    }
+                  }
+                ]
+              ]
+            }
+          }
+        }
+      }
+    )
+
+    await run(timing)
+
+    expect(writtenSummary()).toContain(`### Known malicious packages
+
+- \`evil@1.2.3\`: \`MAL-2026-1\`, \`MAL-2026-2\`
+- \`w?o?rse@1.2.3\`: \`MAL-2026-1\`
+
+### Skipped folders
+
+The analysis is incomplete: these folders were not analyzed.
+
+- \`web\`: \`${noLockfile}\`
+`)
+  })
+
+  it('leaves skipped folders out of the job summary when there are none', async () => {
+    stubRun()
+
+    await run(timing)
+
+    const summary = writtenSummary()
+    expect(summary).toContain('### Known malicious packages\n\nNone.\n')
+    expect(summary).not.toContain('Skipped folders')
+  })
+
+  it('cuts a long list in the job summary', async () => {
+    stubMalicious(
+      ...Array.from({ length: 53 }, (_, index) => advisory(`evil-${index}`))
+    )
+
+    await run(timing)
+
+    const summary = writtenSummary()
+    expect(summary.match(/^- /gm)).toHaveLength(50)
+    expect(summary).toContain('\n\nAnd 3 more packages.\n')
+  })
 })

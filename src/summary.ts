@@ -1,5 +1,8 @@
 import {
   printable,
+  shortened,
+  type MaliciousPackage,
+  type SkippedFolder,
   type VulnerabilityResult,
   type VulnerabilityStats
 } from './codeclarity.js'
@@ -16,6 +19,8 @@ export interface Findings {
     /** How many workspaces could not be read. */
     unread: number
   }
+  malicious?: { advisories: MaliciousPackage[]; unread: number }
+  skippedFolders: SkippedFolder[]
 }
 
 /** How many rows a table or a list of the summary shows. */
@@ -95,6 +100,52 @@ function vulnerabilityLines(
 }
 
 /**
+ * Lists the known malicious packages, each package version once.
+ *
+ * @param malicious The advisories, if they were read.
+ * @returns The Markdown lines.
+ */
+function maliciousLines(malicious: Findings['malicious']): string[] {
+  if (!malicious) return ['', 'They could not be read.']
+  const { advisories, unread } = malicious
+  const ids = new Map<string, string[]>()
+  for (const advisory of advisories) {
+    const name = `${advisory.AffectedDependency}@${advisory.AffectedVersion}`
+    ids.set(name, [...(ids.get(name) ?? []), code(advisory.AdvisoryId)])
+  }
+  const packages = [...ids].map(
+    ([name, found]) => `- ${code(name)}: ${found.join(', ')}`
+  )
+  const none = unread === 0 ? ['None.'] : ['None in the workspaces read.']
+  return [
+    '',
+    ...(packages.length > 0 ? firstRows(packages, 'packages') : none),
+    ...incomplete(unread)
+  ]
+}
+
+/**
+ * Lists the folders the analysis skipped.
+ *
+ * @param folders The folders.
+ * @returns The Markdown lines, none without a skipped folder.
+ */
+function skippedLines(folders: SkippedFolder[]): string[] {
+  if (folders.length === 0) return []
+  const rows = folders.map(
+    ({ path, reason }) => `- \`${shortened(path)}\`: \`${shortened(reason)}\``
+  )
+  return [
+    '',
+    '### Skipped folders',
+    '',
+    'The analysis is incomplete: these folders were not analyzed.',
+    '',
+    ...firstRows(rows, 'folders')
+  ]
+}
+
+/**
  * Writes what a run found as Markdown.
  *
  * @param findings What the run found.
@@ -111,7 +162,11 @@ export function summaryMarkdown(findings: Findings): string {
       : []),
     '',
     '### Vulnerabilities',
-    ...vulnerabilityLines(findings.vulnerabilities)
+    ...vulnerabilityLines(findings.vulnerabilities),
+    '',
+    '### Known malicious packages',
+    ...maliciousLines(findings.malicious),
+    ...skippedLines(findings.skippedFolders)
   ]
   return `${lines.join('\n')}\n`
 }

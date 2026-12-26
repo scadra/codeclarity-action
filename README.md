@@ -119,6 +119,12 @@ then only warn, and the `failOn` inputs still apply to what was found.
 Instances older than this report do not say which folders were skipped, so
 nothing changes with them.
 
+### Job summary
+
+Once the analysis has ended, the action writes the vulnerability counts of each
+workspace to the job summary, on the page of the workflow run, also when they
+fail the job. Anyone who can see the run can read it, as they can the log.
+
 ### Outputs
 
 | Output              | Value                                                                                                                              |
